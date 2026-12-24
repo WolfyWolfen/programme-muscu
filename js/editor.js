@@ -20,7 +20,7 @@ const EXERCISE_CATALOG = {
     ],
     "Dos": [
         { id: 'tractions', name: 'Tractions / Traction lestée', sets: 4, rest: 120 },
-        { id: 'tirage_poitrine', name: 'TirageVertical Poitrine', sets: 4, rest: 90 },
+        { id: 'tirage_poitrine', name: 'Tirage Vertical Poitrine', sets: 4, rest: 90 },
         { id: 'rowing_barre', name: 'Rowing Barre (penché)', sets: 4, rest: 120 },
         { id: 'rowing_haltere', name: 'Rowing Haltère Unilatéral', sets: 3, rest: 90 },
         { id: 'tirage_poulie_basse', name: 'Tirage Horizontal Poulie Basse', sets: 3, rest: 75 },
@@ -190,16 +190,95 @@ function moveItem(arr, index, direction) {
 }
 
 /**
+ * Retourne la catégorie du catalogue correspondant à un exercice (par ID exact ou mots-clés sur le nom).
+ * @param {string} exId - L'identifiant de l'exercice
+ * @param {string} [exName=''] - Le nom de l'exercice
+ * @returns {string|null} Le nom de la catégorie dans EXERCISE_CATALOG ou null
+ */
+function findCatalogCategory(exId, exName = '') {
+    for (const [catName, list] of Object.entries(EXERCISE_CATALOG)) {
+        if (list.some(item => item.id === exId)) {
+            return catName;
+        }
+    }
+    const n = String(exName || '').toLowerCase();
+    if (!n) return null;
+    if (/couché|couche|incliné|incline|écarté|ecarte|pec|dips|butterfly|pull-over halt/.test(n)) return 'Pectoraux';
+    if (/traction|rowing|tirage|dorsal|dos/.test(n)) return 'Dos';
+    if (/militaire|ohp|élévation|elevation|oiseau|face pull|épaule|epaule|delto/.test(n)) return 'Épaules';
+    if (/squat|presse|fente|leg ext|leg curl|soulevé|souleve|rdl|ischio|quad|hip thrust|mollet|fessier/.test(n)) return 'Jambes';
+    if (/curl|skull|front|triceps|biceps|kickback|extension/.test(n)) return 'Bras';
+    if (/crunch|abdo|gainage|planche|course|vélo|velo|cardio|hiit|fractionné/.test(n)) return 'Abdos & Cardio';
+    return null;
+}
+
+/**
+ * Met à jour dynamiquement le résumé (titre & sous-titre) d'une carte journée dans l'éditeur.
+ * @param {number} dIdx - L'index de la journée
+ */
+window.updateEditorDaySummary = function(dIdx) {
+    const day = editingProgram?.days?.[dIdx];
+    if (!day) return;
+    const exos = editingProgram.exercises[day.id] || [];
+    const estMin = estimateExListMin(exos);
+    const titleEl = document.getElementById(`editor-day-title-${dIdx}`);
+    const subEl = document.getElementById(`editor-day-sub-${dIdx}`);
+    if (titleEl) titleEl.textContent = day.name || `Jour ${dIdx + 1}`;
+    if (subEl) subEl.textContent = `${day.focus || 'Sans focus'} • ${exos.length} exo${exos.length > 1 ? 's' : ''} (~${estMin}m)`;
+};
+
+/**
  * Estime la durée en minutes d'une liste d'exercices pour l'aperçu de l'éditeur.
  */
 function estimateExListMin(exos) {
     if (!exos || exos.length === 0) return 0;
-    let sec = 0;
-    exos.forEach(ex => {
-        sec += (ex.sets || 3) * (40 + (ex.rest ?? 60));
-    });
-    return Math.round((sec * 1.1) / 60);
+    return Math.round(estimateExercisesDurationSec(exos) / 60);
 }
+
+/**
+ * Lie ou délie deux exercices adjacents en superset/triset dans l'éditeur de programme.
+ * @param {string} dayId - L'identifiant de la journée
+ * @param {number} exIndex - L'index du premier exercice de la paire
+ */
+window.toggleEditorSupersetLink = function(dayId, exIndex) {
+    const exList = editingProgram?.exercises?.[dayId];
+    if (!exList || exIndex < 0 || exIndex >= exList.length - 1) return;
+
+    const a = exList[exIndex];
+    const b = exList[exIndex + 1];
+
+    if (a.supersetGroup && a.supersetGroup === b.supersetGroup) {
+        // Délier entre exIndex et exIndex + 1 : donner un nouvel ID à la partie droite
+        const oldGid = a.supersetGroup;
+        const newRightGid = 'ss_' + Date.now() + '_r';
+        for (let k = exIndex + 1; k < exList.length && exList[k].supersetGroup === oldGid; k++) {
+            exList[k].supersetGroup = newRightGid;
+        }
+        normalizeSupersetGroups(exList);
+        showToast('Superset délié');
+    } else {
+        // Lier a et b (et fusionner si chacun appartient déjà à un groupe)
+        if (a.supersetGroup && b.supersetGroup) {
+            const targetGid = a.supersetGroup;
+            const mergeGid = b.supersetGroup;
+            for (let k = exIndex + 1; k < exList.length && exList[k].supersetGroup === mergeGid; k++) {
+                exList[k].supersetGroup = targetGid;
+            }
+        } else if (a.supersetGroup) {
+            b.supersetGroup = a.supersetGroup;
+        } else if (b.supersetGroup) {
+            a.supersetGroup = b.supersetGroup;
+        } else {
+            const gid = 'ss_' + Date.now();
+            a.supersetGroup = gid;
+            b.supersetGroup = gid;
+        }
+        normalizeSupersetGroups(exList);
+        showToast('⚡ Superset créé');
+    }
+
+    renderProgramEditor(editingProgram.id);
+};
 
 /**
  * Applique un template préconfiguré (PPL, Upper/Lower, FullBody) dans l'éditeur.
@@ -391,6 +470,11 @@ function renderProgramEditor(progId) {
         }
     }
 
+    if (!editingProgram) {
+        switchView('programs');
+        return;
+    }
+
     const iconKeys = ['dumbbell', 'pullup', 'cardio', 'barbell', 'upper'];
     const copySvg = '<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
     const trashSvg = '<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>';
@@ -439,8 +523,8 @@ function renderProgramEditor(progId) {
                     <button type="button" class="editor-collapse-btn" onclick="toggleEditorDayCollapse('${day.id}')" title="${isCollapsed ? 'Déplier' : 'Replier'}">
                         <span class="editor-day-mini-icon">${getDayIcon(day)}</span>
                         <div class="editor-day-summary">
-                            <div class="editor-day-summary-title">${escapeHTML(day.name || `Jour ${dIdx + 1}`)}</div>
-                            <div class="editor-day-summary-sub">${escapeHTML(day.focus || 'Sans focus')} • ${exos.length} exo${exos.length > 1 ? 's' : ''} (~${estMin}m)</div>
+                            <div id="editor-day-title-${dIdx}" class="editor-day-summary-title">${escapeHTML(day.name || `Jour ${dIdx + 1}`)}</div>
+                            <div id="editor-day-sub-${dIdx}" class="editor-day-summary-sub">${escapeHTML(day.focus || 'Sans focus')} • ${exos.length} exo${exos.length > 1 ? 's' : ''} (~${estMin}m)</div>
                         </div>
                         <span class="editor-chevron ${isCollapsed ? '' : 'open'}">▾</span>
                     </button>
@@ -455,9 +539,9 @@ function renderProgramEditor(progId) {
                 <div class="editor-day-body ${isCollapsed ? 'hidden' : ''}">
                     <div class="editor-day-fields">
                         <input type="text" class="editor-input-bold" value="${escapeHTML(day.name)}" placeholder="Nom du jour (ex: Lundi, Push...)" 
-                               oninput="editingProgram.days[${dIdx}].name = this.value">
+                               oninput="editingProgram.days[${dIdx}].name = this.value; updateEditorDaySummary(${dIdx})">
                         <input type="text" class="editor-input-sub" value="${escapeHTML(day.focus)}" placeholder="Focus musculaire (ex: Pecs & Triceps)" 
-                               oninput="editingProgram.days[${dIdx}].focus = this.value">
+                               oninput="editingProgram.days[${dIdx}].focus = this.value; updateEditorDaySummary(${dIdx})">
                     </div>
 
                     <div class="editor-icon-row">
@@ -469,14 +553,28 @@ function renderProgramEditor(progId) {
                     <div class="editor-ex-list">
         `;
 
-        exos.forEach((ex, eIdx) => {
+        const blocks = groupExercisesForRender(exos);
+        const renderEditorExCard = (ex, eIdx, opts = {}) => {
             const isFirstEx = eIdx === 0;
             const isLastEx = eIdx === exos.length - 1;
+            const numLabel = opts.subLabel ? opts.subLabel : (eIdx + 1);
+            const numClass = opts.subLabel ? 'editor-ex-num ss' : 'editor-ex-num';
+            const restControlHtml = opts.chainToNext
+                ? `<div class="editor-ss-chain-badge">⚡ Enchaîner →</div>`
+                : `<div class="editor-stepper-box">
+                        <span class="editor-stepper-label">${opts.inSuperset ? 'Repos tour (s)' : 'Repos (s)'}</span>
+                        <div class="editor-stepper-btns">
+                            <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'rest', -15)">-15</button>
+                            <input type="number" inputmode="numeric" min="0" value="${ex.rest}" step="15"
+                                   oninput="editingProgram.exercises['${day.id}'][${eIdx}].rest = Math.max(0, parseInt(this.value) || 0)">
+                            <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'rest', 15)">+15</button>
+                        </div>
+                    </div>`;
 
-            html += `
+            return `
                 <div class="editor-ex-item">
                     <div class="editor-ex-top">
-                        <span class="editor-ex-num">${eIdx + 1}</span>
+                        <span class="${numClass}">${escapeHTML(String(numLabel))}</span>
                         <input type="text" class="editor-ex-name-input" value="${escapeHTML(ex.name)}" placeholder="Nom de l'exercice" 
                                oninput="editingProgram.exercises['${day.id}'][${eIdx}].name = this.value">
                         
@@ -491,23 +589,55 @@ function renderProgramEditor(progId) {
                             <span class="editor-stepper-label">Séries</span>
                             <div class="editor-stepper-btns">
                                 <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'sets', -1)">−</button>
-                                <input type="number" inputmode="numeric" value="${ex.sets}" 
-                                       oninput="editingProgram.exercises['${day.id}'][${eIdx}].sets = parseInt(this.value) || 1">
+                                <input type="number" inputmode="numeric" min="1" value="${ex.sets}" 
+                                       oninput="editingProgram.exercises['${day.id}'][${eIdx}].sets = Math.max(1, parseInt(this.value) || 1)">
                                 <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'sets', 1)">+</button>
                             </div>
                         </div>
-                        <div class="editor-stepper-box">
-                            <span class="editor-stepper-label">Repos (s)</span>
-                            <div class="editor-stepper-btns">
-                                <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'rest', -15)">-15</button>
-                                <input type="number" inputmode="numeric" value="${ex.rest}" step="15"
-                                       oninput="editingProgram.exercises['${day.id}'][${eIdx}].rest = parseInt(this.value) || 0">
-                                <button type="button" onclick="stepEditorEx('${day.id}', ${eIdx}, 'rest', 15)">+15</button>
-                            </div>
-                        </div>
+                        ${restControlHtml}
                     </div>
                 </div>
             `;
+        };
+
+        const renderConnector = (eIdx, linked) => `
+            <div class="editor-ss-connector-row">
+                <button type="button" class="editor-ss-connector ${linked ? 'linked' : ''}" onclick="toggleEditorSupersetLink('${day.id}', ${eIdx})">
+                    ${linked ? '🔗 Superset lié · Délier' : '+ ⚡ Lier en superset'}
+                </button>
+            </div>
+        `;
+
+        blocks.forEach((block, bIdx) => {
+            if (block.type === 'superset') {
+                const ssTitle = block.items.length >= 3 ? `Triset ${block.label}` : `Superset ${block.label}`;
+                html += `<div class="editor-superset-group">
+                    <div class="editor-ss-header">
+                        <span class="editor-ss-title">⚡ ${escapeHTML(ssTitle)}</span>
+                        <span class="editor-ss-hint">Enchaînés sans repos</span>
+                    </div>`;
+                block.items.forEach((item, idxInGroup) => {
+                    const isLastInGroup = idxInGroup === block.items.length - 1;
+                    html += renderEditorExCard(item.ex, item.slotIdx, {
+                        subLabel: item.subLabel,
+                        inSuperset: true,
+                        chainToNext: !isLastInGroup
+                    });
+                    if (!isLastInGroup) {
+                        html += renderConnector(item.slotIdx, true);
+                    }
+                });
+                html += `</div>`;
+                if (bIdx < blocks.length - 1) {
+                    const lastIdx = block.items[block.items.length - 1].slotIdx;
+                    html += renderConnector(lastIdx, false);
+                }
+            } else {
+                html += renderEditorExCard(block.ex, block.slotIdx, {});
+                if (bIdx < blocks.length - 1) {
+                    html += renderConnector(block.slotIdx, false);
+                }
+            }
         });
 
         html += `
@@ -523,12 +653,11 @@ function renderProgramEditor(progId) {
 
     html += `
         </div>
-        <button class="btn-add-set" style="margin-top: 20px; margin-bottom: 20px;" onclick="editorAddDay()">+ Ajouter une journée d'entraînement</button>
+        <button class="btn-add-set" style="margin-top: 20px; margin-bottom: 84px;" onclick="editorAddDay()">+ Ajouter une journée d'entraînement</button>
         
-        <div style="position: sticky; bottom: 88px; z-index: 90;">
-            <button class="btn-save-workout" style="margin-top: 0;" onclick="saveEditedProgram()">💾 Enregistrer le Programme</button>
+        <div class="editor-save-bar">
+            <button class="btn-save-workout" onclick="saveEditedProgram()">💾 Enregistrer le Programme</button>
         </div>
-        <div style="height: 40px;"></div>
     `;
 
     mainContent.innerHTML = html;
@@ -548,6 +677,7 @@ window.editorMoveDay = function (index, dir) {
 window.editorMoveEx = function (dayId, index, dir) {
     if (!editingProgram.exercises[dayId]) return;
     moveItem(editingProgram.exercises[dayId], index, dir);
+    normalizeSupersetGroups(editingProgram.exercises[dayId]);
     renderProgramEditor(editingProgram.id);
 };
 
@@ -598,6 +728,7 @@ window.editorAddEx = function (dayId) {
  */
 window.editorRemoveEx = function (dayId, exIndex) {
     editingProgram.exercises[dayId].splice(exIndex, 1);
+    normalizeSupersetGroups(editingProgram.exercises[dayId]);
     renderProgramEditor(editingProgram.id);
 };
 
@@ -605,13 +736,30 @@ window.editorRemoveEx = function (dayId, exIndex) {
  * Enregistre le programme en cours d'édition dans le localStorage.
  */
 window.saveEditedProgram = function () {
-    if (!editingProgram.name.trim()) {
-        alert("Veuillez donner un nom au programme.");
+    editingProgram.name = (editingProgram.name || '').trim();
+    if (!editingProgram.name) {
+        showToast('Veuillez donner un nom au programme');
         return;
     }
     if (editingProgram.days.length === 0) {
-        alert("Le programme doit contenir au moins une journée d'entraînement.");
+        showToast('Ajoutez au moins une journée d\'entraînement');
         return;
+    }
+
+    for (const day of editingProgram.days) {
+        day.name = (day.name || '').trim() || 'Séance';
+        day.focus = (day.focus || '').trim();
+        const exList = editingProgram.exercises[day.id] || [];
+        for (const ex of exList) {
+            ex.name = (ex.name || '').trim();
+            if (!ex.name) {
+                showToast('Veuillez nommer tous les exercices');
+                return;
+            }
+            ex.sets = Math.max(1, parseInt(ex.sets) || 1);
+            ex.rest = Math.max(0, parseInt(ex.rest) || 0);
+        }
+        normalizeSupersetGroups(exList);
     }
 
     let programs = getMyPrograms();

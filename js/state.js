@@ -5,6 +5,7 @@ let currentUserId = localStorage.getItem('my_user_id') || null;
 let currentView = 'home';
 let activeWorkoutDay = null;
 let currentWorkoutData = {};
+let activeSessionExercises = [];
 let historyData = [];
 
 /**
@@ -27,6 +28,13 @@ window.confirmProfile = function (forcedName = null) {
     localStorage.setItem('my_user_id', userId);
     currentUserId = userId;
     saveProfile(name, userId);
+
+    activeWorkoutDay = null;
+    currentWorkoutData = {};
+    activeSessionExercises = [];
+    if (typeof resetSessionTimer === 'function') resetSessionTimer();
+    if (typeof closeTimer === 'function') closeTimer();
+    if (typeof setWakeLock === 'function') setWakeLock(false);
 
     document.getElementById('profile-overlay').classList.add('hidden');
     initApp();

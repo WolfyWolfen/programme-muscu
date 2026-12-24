@@ -85,7 +85,7 @@ function getDefaultProgram() {
             ],
             mardi: [
                 { id: 'tractions', name: 'Tractions / Traction lestée', sets: 4, rest: 120 },
-                { id: 'rowing_barre', name: 'Rowing Barre (penchée)', sets: 4, rest: 120 },
+                { id: 'rowing_barre', name: 'Rowing Barre (penché)', sets: 4, rest: 120 },
                 { id: 'tirage_poitrine', name: 'Tirage Poitrine Barre', sets: 3, rest: 90 },
                 { id: 'curl_barre_ez', name: 'Curl Barre EZ', sets: 3, rest: 75 },
                 { id: 'curl_marteau', name: 'Curl Marteau Haltères', sets: 3, rest: 60 }
@@ -106,7 +106,8 @@ function getDefaultProgram() {
                 { id: 'oiseau', name: 'Oiseau / Face Pull', sets: 3, rest: 60 },
                 { id: 'tirage_poulie_basse', name: 'Tirage Poulie Basse', sets: 3, rest: 75 },
                 { id: 'dev_incline_machine', name: 'Développé Incliné Machine', sets: 4, rest: 90 },
-                { id: 'superset_bras', name: 'Superset — Curl/Kickback', sets: 3, rest: 60 }
+                { id: 'curl_barre_ez', name: 'Curl Barre EZ', sets: 3, rest: 60, supersetGroup: 'ss_bras' },
+                { id: 'ext_triceps_poulie', name: 'Extension Triceps Poulie Haute (Corde)', sets: 3, rest: 60, supersetGroup: 'ss_bras' }
             ]
         }
     };
@@ -118,16 +119,16 @@ function getDefaultProgram() {
  * @returns {Array} Liste des programmes
  */
 function getMyPrograms() {
-    let programs = JSON.parse(localStorage.getItem('all_custom_programs'));
+    let programs = safeJSONParse(localStorage.getItem('all_custom_programs'), null);
     if (!programs) {
-        const oldPrograms = JSON.parse(localStorage.getItem(getKey('my_custom_programs')));
+        const oldPrograms = safeJSONParse(localStorage.getItem(getKey('my_custom_programs')), null);
         if (oldPrograms && oldPrograms.length > 0) {
             programs = oldPrograms;
             localStorage.setItem('all_custom_programs', JSON.stringify(programs));
         }
     }
 
-    if (!programs || programs.length === 0) {
+    if (!programs || !Array.isArray(programs) || programs.length === 0) {
         programs = [getDefaultProgram()];
         localStorage.setItem('all_custom_programs', JSON.stringify(programs));
     }
@@ -178,7 +179,7 @@ function getKey(name) {
  * @returns {Array} Tableau de profils
  */
 function getSavedProfiles() {
-    return JSON.parse(localStorage.getItem('all_saved_profiles')) || [];
+    return safeJSONParse(localStorage.getItem('all_saved_profiles'), []);
 }
 
 /**
@@ -261,7 +262,7 @@ function doRestore(data) {
  * @returns {Object} Dictionnaire { [exId]: "note" }
  */
 function getExerciseNotes() {
-    return JSON.parse(localStorage.getItem(getKey('my_exercise_notes'))) || {};
+    return safeJSONParse(localStorage.getItem(getKey('my_exercise_notes')), {});
 }
 
 /**
@@ -278,6 +279,281 @@ window.saveExerciseNote = function(exId, note) {
     }
     localStorage.setItem(getKey('my_exercise_notes'), JSON.stringify(notes));
 };
+
+/**
+ * Récupère les dernières séries réalisées pour un exercice donné.
+ * Cherche d'abord dans l'historique du jour, puis les références du jour,
+ * puis dans l'historique global et les autres jours (utile pour un exercice remplacé à la volée).
+ * @param {string} exId - L'identifiant de l'exercice
+ * @param {string} dayId - L'identifiant de la journée courante
+ * @returns {Array} Tableau de séries ou []
+ */
+function getLastPerformedSets(exId, dayId) {
+    const history = Array.isArray(historyData) ? historyData : [];
+    const sorted = [...history].sort((a, b) => b.date - a.date);
+
+    // 1. Historique du jour ciblé avec au moins une série cochée
+    const sameDaySession = sorted.find(h =>
+        h.dayId === dayId &&
+        h.data &&
+        Array.isArray(h.data[exId]) &&
+        h.data[exId].some(s => s.checked)
+    );
+    if (sameDaySession) return sameDaySession.data[exId];
+
+    // 2. Poids de référence du jour ciblé
+    const refWeights = safeJSONParse(localStorage.getItem(getKey('my_reference_weights')), {});
+    if (refWeights[dayId] && Array.isArray(refWeights[dayId][exId]) && refWeights[dayId][exId].length > 0) {
+        return refWeights[dayId][exId];
+    }
+
+    // 3. Historique global (tous les jours confondus)
+    const anyDaySession = sorted.find(h =>
+        h.data &&
+        Array.isArray(h.data[exId]) &&
+        h.data[exId].some(s => s.checked)
+    );
+    if (anyDaySession) return anyDaySession.data[exId];
+
+    // 4. Autres jours dans les poids de référence
+    for (const [otherDayId, dayData] of Object.entries(refWeights)) {
+        if (otherDayId === dayId || !dayData) continue;
+        if (Array.isArray(dayData[exId]) && dayData[exId].length > 0) {
+            return dayData[exId];
+        }
+    }
+
+    return [];
+}
+
+/**
+ * Normalise en place les groupes de supersets d'une liste d'exercices :
+ * seuls les blocs contigus de 2 exercices ou plus conservent un supersetGroup.
+ * Si un même ID apparaît dans deux blocs séparés, le second bloc reçoit un nouvel ID distinct.
+ * @param {Array} exList - Tableau d'exercices (muté en place)
+ * @returns {Array} Le même tableau normalisé
+ */
+function normalizeSupersetGroups(exList) {
+    if (!Array.isArray(exList)) return exList;
+    const seenIds = new Set();
+    let i = 0;
+    while (i < exList.length) {
+        const gid = exList[i]?.supersetGroup;
+        if (!gid) {
+            delete exList[i].supersetGroup;
+            i++;
+            continue;
+        }
+        let j = i + 1;
+        while (j < exList.length && exList[j]?.supersetGroup === gid) {
+            j++;
+        }
+        const runLen = j - i;
+        if (runLen < 2) {
+            delete exList[i].supersetGroup;
+        } else {
+            let finalGid = gid;
+            if (seenIds.has(finalGid)) {
+                let suffix = 2;
+                while (seenIds.has(`${gid}_${suffix}`)) suffix++;
+                finalGid = `${gid}_${suffix}`;
+                for (let k = i; k < j; k++) {
+                    exList[k].supersetGroup = finalGid;
+                }
+            }
+            seenIds.add(finalGid);
+        }
+        i = j;
+    }
+    return exList;
+}
+
+/**
+ * Regroupe une liste d'exercices en blocs d'affichage (exercices simples ou supersets/trisets contigus).
+ * @param {Array} exList - Tableau d'exercices
+ * @returns {Array} Tableau de blocs ({ type: 'single', slotIdx, ex } ou { type: 'superset', groupId, label, groupRest, items })
+ */
+function groupExercisesForRender(exList) {
+    if (!Array.isArray(exList)) return [];
+    const blocks = [];
+    let groupCounter = 0;
+    let i = 0;
+    while (i < exList.length) {
+        const ex = exList[i];
+        const gid = ex?.supersetGroup;
+        if (gid) {
+            let j = i + 1;
+            while (j < exList.length && exList[j]?.supersetGroup === gid) {
+                j++;
+            }
+            if (j - i >= 2) {
+                const label = String.fromCharCode(65 + (groupCounter % 26)) + (groupCounter >= 26 ? Math.floor(groupCounter / 26) : '');
+                groupCounter++;
+                const items = [];
+                for (let k = i; k < j; k++) {
+                    items.push({
+                        slotIdx: k,
+                        ex: exList[k],
+                        subLabel: `${label}${k - i + 1}`
+                    });
+                }
+                const lastEx = exList[j - 1];
+                blocks.push({
+                    type: 'superset',
+                    groupId: gid,
+                    label,
+                    groupRest: lastEx?.rest ?? 60,
+                    items
+                });
+                i = j;
+                continue;
+            }
+        }
+        blocks.push({ type: 'single', slotIdx: i, ex });
+        i++;
+    }
+    return blocks;
+}
+
+/**
+ * Estime la durée totale (en secondes) d'une liste d'exercices en tenant compte des supersets
+ * (le repos n'est compté qu'une fois par tour complet).
+ * @param {Array} exos - Tableau d'exercices
+ * @returns {number} Durée estimée en secondes
+ */
+function estimateExercisesDurationSec(exos) {
+    if (!exos || exos.length === 0) return 0;
+    const blocks = groupExercisesForRender(exos);
+    const workPerSet = 40;
+    let totalSec = 0;
+    blocks.forEach(block => {
+        if (block.type === 'superset') {
+            let maxSets = 0;
+            block.items.forEach(item => {
+                const sets = item.ex.sets ?? 3;
+                if (sets > maxSets) maxSets = sets;
+                totalSec += sets * workPerSet;
+            });
+            totalSec += maxSets * (block.groupRest ?? 60);
+        } else {
+            const sets = block.ex.sets ?? 3;
+            const rest = block.ex.rest ?? 60;
+            totalSec += sets * (workPerSet + rest);
+        }
+    });
+    return Math.round(totalSec * 1.1);
+}
+
+/**
+ * Remplace définitivement un exercice dans le programme actif.
+ * Préserve automatiquement son appartenance à un superset sauf si newEx.supersetGroup est fourni.
+ * @param {string} dayId - L'identifiant de la journée
+ * @param {string} originalExId - L'identifiant de l'exercice d'origine à remplacer
+ * @param {number} slotIdx - L'index du créneau dans la journée
+ * @param {Object} newEx - Le nouvel exercice ({ id, name, sets, rest, supersetGroup? })
+ * @returns {boolean} true si le remplacement a été effectué
+ */
+function replaceExerciseInActiveProgram(dayId, originalExId, slotIdx, newEx) {
+    const programs = getMyPrograms();
+    const activeId = getActiveProgram().id;
+    const prog = programs.find(p => p.id === activeId);
+    if (!prog || !prog.exercises || !Array.isArray(prog.exercises[dayId])) return false;
+
+    const exList = prog.exercises[dayId];
+    let targetIdx = (slotIdx >= 0 && slotIdx < exList.length && exList[slotIdx].id === originalExId)
+        ? slotIdx
+        : exList.findIndex(e => e.id === originalExId);
+    if (targetIdx === -1) return false;
+
+    const prevGroup = exList[targetIdx].supersetGroup;
+    const updated = {
+        id: newEx.id,
+        name: newEx.name,
+        sets: newEx.sets,
+        rest: newEx.rest
+    };
+    const nextGroup = newEx.supersetGroup !== undefined ? newEx.supersetGroup : prevGroup;
+    if (nextGroup) updated.supersetGroup = nextGroup;
+
+    exList[targetIdx] = updated;
+    normalizeSupersetGroups(exList);
+
+    localStorage.setItem('all_custom_programs', JSON.stringify(programs));
+    if (typeof editingProgram !== 'undefined' && editingProgram && editingProgram.id === activeId) {
+        editingProgram = null;
+    }
+    return true;
+}
+
+/**
+ * Enregistre la structure des supersets d'une journée dans le programme actif.
+ * @param {string} dayId - L'identifiant de la journée
+ * @param {Array} slotExercises - Les exercices de la séance avec leurs supersetGroup à jour
+ * @returns {boolean} true si la sauvegarde a réussi
+ */
+function saveSupersetGroupsToActiveProgram(dayId, slotExercises) {
+    const programs = getMyPrograms();
+    const activeId = getActiveProgram().id;
+    const prog = programs.find(p => p.id === activeId);
+    if (!prog || !prog.exercises || !Array.isArray(prog.exercises[dayId])) return false;
+
+    const exList = prog.exercises[dayId];
+    for (let i = 0; i < exList.length && i < slotExercises.length; i++) {
+        const gid = slotExercises[i]?.supersetGroup;
+        if (gid) exList[i].supersetGroup = gid;
+        else delete exList[i].supersetGroup;
+    }
+    normalizeSupersetGroups(exList);
+    localStorage.setItem('all_custom_programs', JSON.stringify(programs));
+    if (typeof editingProgram !== 'undefined' && editingProgram && editingProgram.id === activeId) {
+        editingProgram = null;
+    }
+    return true;
+}
+
+/**
+ * Liste les exercices personnalisés (non présents dans EXERCISE_CATALOG) issus de tous les programmes et de l'historique.
+ * @returns {Array<{id: string, name: string, sets: number, rest: number}>} Exercices personnalisés dédupliqués
+ */
+function getUserCustomExercises() {
+    const catalogIds = new Set();
+    if (typeof EXERCISE_CATALOG === 'object' && EXERCISE_CATALOG) {
+        Object.values(EXERCISE_CATALOG).forEach(list => {
+            list.forEach(item => catalogIds.add(item.id));
+        });
+    }
+
+    const customMap = new Map();
+    const programs = getMyPrograms();
+    programs.forEach(prog => {
+        Object.values(prog.exercises || {}).forEach(exList => {
+            exList.forEach(ex => {
+                if (!ex || !ex.id || !ex.name || catalogIds.has(ex.id) || customMap.has(ex.id)) return;
+                customMap.set(ex.id, {
+                    id: ex.id,
+                    name: ex.name,
+                    sets: ex.sets ?? 3,
+                    rest: ex.rest ?? 90
+                });
+            });
+        });
+    });
+
+    (Array.isArray(historyData) ? historyData : []).forEach(session => {
+        const names = session.exerciseNames || {};
+        Object.entries(names).forEach(([exId, name]) => {
+            if (!exId || !name || catalogIds.has(exId) || customMap.has(exId)) return;
+            customMap.set(exId, {
+                id: exId,
+                name: name,
+                sets: 3,
+                rest: 90
+            });
+        });
+    });
+
+    return Array.from(customMap.values());
+}
 
 /**
  * Calcule le meilleur 1RM et la meilleure charge historiques pour un exercice donné (hors séance en cours).

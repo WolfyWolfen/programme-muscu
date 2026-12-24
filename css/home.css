@@ -156,6 +156,26 @@
     padding: 2px 9px;
 }
 
+.day-ss-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--secondary);
+    background: rgba(var(--secondary-rgb), 0.14);
+    border: 1px solid rgba(var(--secondary-rgb), 0.3);
+    border-radius: 20px;
+    padding: 2px 9px;
+}
+
+.day-draft-badge {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--success);
+    background: rgba(0, 230, 118, 0.14);
+    border: 1px solid rgba(0, 230, 118, 0.35);
+    border-radius: 20px;
+    padding: 2px 9px;
+}
+
 .day-last-done {
     font-size: 11px;
     font-weight: 600;

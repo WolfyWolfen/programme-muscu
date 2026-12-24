@@ -1,6 +1,6 @@
 // sw.js (Service Worker)
 
-const CACHE_NAME = 'prog-muscu-v3.3.3';
+const CACHE_NAME = 'prog-muscu-v3.5.0';
 const urlsToCache = [
     './',
     './index.html',

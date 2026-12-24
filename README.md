@@ -1,6 +1,6 @@
 # 💪 Ma Séance — Suivi & Progression (PWA Musculation)
 
-> **Version 3.3.3** · [Ouvrir l'application](https://wolfywolfen.github.io/programme-muscu/)
+> **Version 3.5.0** · [Ouvrir l'application](https://wolfywolfen.github.io/programme-muscu/)
 
 Application web progressive (PWA) de suivi d'entraînement musculaire. Accessible sur Android et iOS, installable comme une app native, **sans compte ni connexion**, fonctionne 100% hors-ligne.
 
@@ -87,6 +87,25 @@ Les utilisateurs recevront la mise à jour automatiquement au prochain lancement
 ---
 
 ## 📜 Historique des versions (Changelog)
+
+- **v3.5.0 : Gestion des Supersets & Trisets** :
+  - **Éditeur de programme** : Liez ou déliez 2 exercices adjacents en 1 clic (`+ ⚡ Lier en superset` / `🔗 Superset lié · Délier`) pour créer des supersets ou trisets (`A1`, `A2`, ...), avec estimation de durée recalculée automatiquement (repos compté une seule fois par tour).
+  - **Exécution en séance** : Carte unifiée avec indicateur `⚡ Enchaîner sans repos`, bouton `+ Ajouter un tour` synchronisé, et **timer intelligent** (pas de repos entre `A1 → A2`, mise en surbrillance de la série suivante et démarrage automatique du repos uniquement en fin de tour).
+  - **À la volée & compatibilité** : Remplacement d'un exercice à l'intérieur d'un superset sans casser le groupe, liaison/déliaison temporaire ou définitive pendant la séance, badge `⚡ X SS` sur l'accueil et `⚡ SS A` dans l'historique.
+  - **Correctif UI Éditeur** : Bouton **Enregistrer le Programme** replacé en barre flottante alignée `10px` au-dessus de la navigation basse.
+
+- **v3.4.0 : Remplacement d'exercice à la volée & Audit qualité** :
+  - **Remplacement à la volée en séance (`🔄`)** : Changez n'importe quel exercice directement depuis sa carte pendant la séance.
+    - Par défaut : **Cette séance uniquement** (persiste en brouillon, enregistre le vrai exercice dans l'historique et les stats, conserve les charges de référence de l'exercice d'origine et revient automatiquement au programme normal la séance suivante).
+    - Option **Définitivement** : met à jour le programme actif et la séance en cours en une seule action.
+    - Actions rapides **Rétablir** et **Rendre définitif** directement dans le bandeau de l'exercice remplacé.
+    - Suggestions intelligentes du même groupe musculaire, accès aux exercices personnalisés et création libre depuis la barre de recherche.
+  - **Audit & Corrections** :
+    - Bouton retour replacé à gauche de l'en-tête et correction du retour depuis l'Éditeur (revient désormais vers la liste des Programmes au lieu de l'Accueil).
+    - Correction de l'affichage `&amp;` dans le sous-titre de séance, de la spécificité CSS sur les boutons de profil, du calcul de durée des exercices à 0s de repos et du chevauchement des toasts.
+    - Sécurisation `safeJSONParse` sur le `localStorage`, échappement sûr des attributs JS/HTML, calculatrice de disques lisant la charge en direct, blocage de la sauvegarde d'une séance vide et badge `● En cours` sur l'accueil lorsqu'un brouillon est actif.
+    - Éditeur de programme : résumé dynamique des journées, validation des noms vides via toast et bornage des séries/repos.
+    - Chronomètre de repos : nettoyage propre des intervalles lors de la pause/fermeture/ajustement et réinitialisation de l'état de séance au changement de profil.
 
 - **v3.3.3 : Architecture CSS Modulaire** :
   - Découpage de l'ancien `style.css` (2 200+ lignes) en 6 fichiers thématiques dans `css/` (`variables.css`, `layout.css`, `home.css`, `workout.css`, `stats-history.css`, `editor.css`) et centrage fixe de la modale de thème.

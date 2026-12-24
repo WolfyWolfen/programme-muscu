@@ -28,6 +28,34 @@ function formatDuration(sec) {
 }
 
 /**
+ * Échappe une chaîne pour l'utiliser dans un argument JavaScript entre apostrophes à l'intérieur d'un attribut HTML.
+ * @param {string} str - La chaîne à échapper
+ * @returns {string} La chaîne sécurisée
+ */
+function escapeJSAttr(str) {
+    if (str === null || str === undefined) return '';
+    return escapeHTML(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
+}
+
+/**
+ * Parse une chaîne JSON en toute sécurité sans faire planter l'application.
+ * @param {string|null} str - La chaîne JSON à parser
+ * @param {*} [fallback=null] - Valeur de repli en cas d'erreur ou de chaîne vide
+ * @returns {*} Le résultat parsé ou fallback
+ */
+function safeJSONParse(str, fallback = null) {
+    if (!str || typeof str !== 'string') return fallback;
+    try {
+        const parsed = JSON.parse(str);
+        return parsed === null || parsed === undefined ? fallback : parsed;
+    } catch (e) {
+        return fallback;
+    }
+}
+
+let toastTimeout = null;
+
+/**
  * Affiche une petite notification (toast) éphémère en bas de l'écran.
  * @param {string} [msg] - Le message à afficher
  */
@@ -36,7 +64,8 @@ function showToast(msg) {
     if (!toast) return;
     toast.textContent = msg || 'Sauvegardé avec succès';
     toast.classList.remove('hidden');
-    setTimeout(() => {
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
         toast.classList.add('hidden');
     }, 3000);
 }

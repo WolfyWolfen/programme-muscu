@@ -134,7 +134,7 @@ main {
 /* Toast */
 .toast {
     position: fixed;
-    bottom: 98px;
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
     background: linear-gradient(135deg, var(--success), #00c853);
@@ -146,7 +146,18 @@ main {
     box-shadow: 0 8px 24px rgba(0, 230, 118, 0.35);
     z-index: 200;
     opacity: 1;
-    transition: opacity 0.3s, transform 0.3s;
+    pointer-events: none;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+    transition: opacity 0.3s, transform 0.3s, bottom 0.2s;
+}
+
+#app:has(.editor-save-bar) .toast {
+    bottom: calc(154px + env(safe-area-inset-bottom, 0px));
+}
+
+#app:has(#timer-bar:not(.hidden)) .toast {
+    bottom: calc(176px + env(safe-area-inset-bottom, 0px));
 }
 
 /* === Modales centrées (Confirmation, Disques, Thème) === */
@@ -304,7 +315,7 @@ main {
     border-color: #ff1744;
 }
 
-.profile-box button {
+.profile-new button {
     width: 100%;
     padding: 16px;
     background: linear-gradient(90deg, var(--primary), var(--primary-mid));
@@ -318,7 +329,7 @@ main {
     transition: transform 0.15s;
 }
 
-.profile-box button:active {
+.profile-new button:active {
     transform: scale(0.97);
 }
 

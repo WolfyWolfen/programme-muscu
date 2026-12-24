@@ -1,4 +1,4 @@
-const APP_VERSION = 'v3.3.3'; // Mettre à jour à chaque modif majeure
+const APP_VERSION = 'v3.5.0'; // Mettre à jour à chaque modif majeure
 // =============================================
 // INITIALISATION
 // =============================================
@@ -9,7 +9,7 @@ if (typeof applyAppTheme === 'function' && typeof getCurrentTheme === 'function'
 }
 
 function initApp() {
-    historyData = JSON.parse(localStorage.getItem(getKey('my_workout_history'))) || [];
+    historyData = safeJSONParse(localStorage.getItem(getKey('my_workout_history')), []);
     if (typeof applyAppTheme === 'function' && typeof getCurrentTheme === 'function') {
         applyAppTheme(getCurrentTheme());
     }
@@ -55,7 +55,6 @@ function initApp() {
                 switchView(view);
             });
         });
-        backBtn.addEventListener('click', () => switchView('home'));
         listenersInitialized = true;
     }
 

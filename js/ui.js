@@ -14,6 +14,9 @@ function switchView(view, param = null) {
         if (typeof resetSessionTimer === 'function') resetSessionTimer();
         if (typeof setWakeLock === 'function') setWakeLock(false);
     }
+    if (currentView === 'editor' && view !== 'editor' && typeof editingProgram !== 'undefined') {
+        editingProgram = null;
+    }
     currentView = view;
     navBtns.forEach(b => b.classList.remove('active'));
 
@@ -42,6 +45,7 @@ function switchView(view, param = null) {
         renderStats();
     } else if (view === 'workout') {
         document.querySelector('.nav-btn[data-view="home"]').classList.add('active');
+        backBtn.onclick = () => switchView('home');
     } else if (view === 'programs') {
         headerSubtitle.textContent = 'Gestion des Programmes';
         backBtn.onclick = () => switchView('home');
@@ -65,15 +69,7 @@ function switchView(view, param = null) {
 function estimateDay(dayId) {
     const exos = getProgExo(dayId);
     if (!exos || exos.length === 0) return '0 min';
-    let totalSec = 0;
-    exos.forEach(ex => {
-        const sets = ex.sets || 3;
-        const rest = ex.rest || 60;
-        const workPerSet = 40;
-        totalSec += sets * (workPerSet + rest);
-    });
-    totalSec = Math.round(totalSec * 1.1);
-    const min = Math.round(totalSec / 60);
+    const min = Math.round(estimateExercisesDurationSec(exos) / 60);
     return `~${min} min`;
 }
 
@@ -120,12 +116,22 @@ function renderHome() {
             </button>
         </div>`;
 
+    const drafts = safeJSONParse(localStorage.getItem(getKey('my_workout_drafts')), {});
+    const draftSwaps = safeJSONParse(localStorage.getItem(getKey('my_workout_draft_swaps')), {});
+    const draftSupersets = safeJSONParse(localStorage.getItem(getKey('my_workout_draft_supersets')), {});
+
     progDays.forEach((day, idx) => {
         const estimated = estimateDay(day.id);
         const lastDone = getLastDoneText(day.id);
-        const exCount = (getProgExo(day.id) || []).length;
+        const exos = getProgExo(day.id) || [];
+        const exCount = exos.length;
+        const ssCount = groupExercisesForRender(exos).filter(b => b.type === 'superset').length;
+        const hasCheckedDraft = drafts[day.id] && Object.values(drafts[day.id]).some(sets => Array.isArray(sets) && sets.some(s => s.checked));
+        const hasSwapDraft = draftSwaps[day.id] && Object.keys(draftSwaps[day.id]).length > 0;
+        const hasSSDraft = draftSupersets[day.id] && Object.keys(draftSupersets[day.id]).length > 0;
+        const hasActiveDraft = !!(hasCheckedDraft || hasSwapDraft || hasSSDraft);
         html += `
-            <div class="day-card stagger-item" style="animation-delay: ${idx * 45}ms;" onclick="startWorkout('${day.id}')">
+            <div class="day-card stagger-item" style="animation-delay: ${idx * 45}ms;" onclick="startWorkout('${escapeJSAttr(day.id)}')">
                 <div class="day-icon">${getDayIcon(day)}</div>
                 <div class="day-info">
                     <h2>${escapeHTML(day.name)}</h2>
@@ -136,6 +142,8 @@ function renderHome() {
                             ${estimated}
                         </span>
                         <span class="day-ex-count">${exCount} exo${exCount > 1 ? 's' : ''}</span>
+                        ${ssCount > 0 ? `<span class="day-ss-badge">⚡ ${ssCount} SS</span>` : ''}
+                        ${hasActiveDraft ? `<span class="day-draft-badge">● En cours</span>` : ''}
                         ${lastDone ? `<span class="day-last-done">${lastDone}</span>` : ''}
                     </div>
                 </div>
@@ -266,14 +274,14 @@ function renderProfileModal() {
         profiles.forEach(p => {
             html += `
                 <div style="display: flex; gap: 8px; width: 100%;">
-                    <button class="profile-btn" style="flex: 1;" onclick="confirmProfile('${p.name.replace(/'/g, "\\'")}')">
+                    <button class="profile-btn" style="flex: 1;" onclick="confirmProfile('${escapeJSAttr(p.name)}')">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                             <circle cx="12" cy="7" r="4"></circle>
                         </svg>
                         ${escapeHTML(p.name)}
                     </button>
-                    <button class="btn-danger" style="padding: 0 16px; border-radius: var(--radius-sm); border: none; background: rgba(255, 23, 68, 0.2); color: var(--danger);" onclick="deleteProfile('${p.id}')" title="Supprimer ce profil">
+                    <button class="btn-danger" style="padding: 0 16px; border-radius: var(--radius-sm); border: none; background: rgba(255, 23, 68, 0.2); color: var(--danger);" onclick="deleteProfile('${escapeJSAttr(p.id)}')" title="Supprimer ce profil">
                         <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="3 6 5 6 21 6"></polyline>
                             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -417,9 +425,12 @@ function renderHistory() {
             if (validatedSets.length > 0) {
                 const exName = resolveExerciseName(session, exId);
 
+                const safeExId = escapeJSAttr(exId);
+                const ssLabel = session.supersetGroups && session.supersetGroups[exId];
+                const ssBadgeHtml = ssLabel ? `<span class="history-ss-tag">⚡ SS ${escapeHTML(ssLabel)}</span>` : '';
                 detailsHtml += `<div class="history-ex-title">
-                                    <span>${escapeHTML(exName)}</span>
-                                    <button class="btn-delete-history btn-delete-ex" onclick="deleteHistoryExercise(${session.id}, '${exId}')" title="Supprimer cet exercice">${deleteIcon}</button>
+                                    <span>${escapeHTML(exName)}${ssBadgeHtml}</span>
+                                    <button class="btn-delete-history btn-delete-ex" onclick="deleteHistoryExercise(${session.id}, '${safeExId}')" title="Supprimer cet exercice">${deleteIcon}</button>
                                 </div><ul>`;
 
                 sets.forEach((s, idx) => {
@@ -428,7 +439,7 @@ function renderHistory() {
                         if (s.kg && s.reps) totalVol += (parseFloat(s.kg) * parseInt(s.reps));
                         const oneRm = calcOneRM(s.kg, s.reps);
                         const oneRmTag = oneRm > 0 ? `<span class="history-1rm-tag">1RM ~${oneRm}kg</span>` : '';
-                        detailsHtml += `<li>Série ${idx + 1} : ${escapeHTML(s.kg) || 0} kg × ${escapeHTML(s.reps) || 0} reps ${oneRmTag} <button class="btn-delete-history" onclick="deleteHistorySet(${session.id}, '${exId}', ${idx})" title="Supprimer cette série">${deleteIcon}</button></li>`;
+                        detailsHtml += `<li>Série ${idx + 1} : ${escapeHTML(s.kg) || 0} kg × ${escapeHTML(s.reps) || 0} reps ${oneRmTag} <button class="btn-delete-history" onclick="deleteHistorySet(${session.id}, '${safeExId}', ${idx})" title="Supprimer cette série">${deleteIcon}</button></li>`;
                     }
                 });
                 detailsHtml += `</ul>`;
